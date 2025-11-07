@@ -1,0 +1,65 @@
+experiment:
+  id: default
+
+bases:
+  base: ${oc.env:BASE_DIR}
+  data: ${oc.env:DATA_PATH}
+  logs: ${oc.env:LOGS_PATH}
+  ckpt: ${oc.env:CKPT_PATH}
+
+paths:
+  compound_annotations: ${bases.data}/processed/compounds_annotations_ccl.csv
+  dataset_path: ${bases.data}/ChChSe-Decagon_polypharmacy.csv
+  drug_embeddings_path: ${bases.data}/drug_embeddings.parquet
+  side_embeddings_path: ${bases.data}/side_embeddings.parquet
+  smiles_path: ${bases.data}/drug_smiles.csv
+  last_checkpoint: ${bases.ckpt}/last_temp.pt
+  best_checkpoint: ${bases.ckpt}/best_temp.pt
+  save_model_end: ${bases.ckpt}/mlp_model.pth
+  metrics: default
+  shared_metrics: ${bases.base}/evaluation/results.csv
+
+dataset:
+  dataset_name: decagon # ['decagon']
+  sides:
+    encoding:
+      do_encoding: false
+      encoder_type: sapbert # ['sapbert']
+      batch_size: 128
+      pooling: true
+      max_len: 20
+      embedding_layer: last
+
+  drug:
+    retrieve_smiles: false
+    encoding:
+      do_encoding: false
+      encoder_type: chemberta # ['chemberta']
+      batch_size: 128
+      pooling: true
+      max_len: 128
+      embedding_layer: last  
+
+  seed: 42
+  interact_method: concat
+  train_batch_size: 16384
+  val_batch_size: 1024
+  test_batch_size: 1024
+
+model:
+  lr: !!float 5e-3
+  neg_per_pos: 1
+  weight_decay: !!float 1e-4
+  iter_no: 1
+  epochs: 10
+  checkpoint_every: 1
+  split_strategy: 'random' # ['random', 'cold_both', 'cold_drug', 'cold_circRNA']
+  do_cross_attention: true
+  task_type: 'binary'
+  log_shared: true
+  gpu_no: 0
+  encoder_hidden_dim: 384
+  encoder_out_dim: 384
+  encoder_dropout: 0.2
+  classifier_hidden_dim: 256
+  dropout_rate: 0.3

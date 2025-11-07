@@ -1,0 +1,45 @@
+experiment:
+  id: 20251102_012221_30503|temp
+bases:
+  base: ${oc.env:BASE_DIR}
+  data: ${oc.env:DATA_PATH}
+  logs: ${oc.env:LOGS_PATH}
+  ckpt: ${oc.env:CKPT_PATH}
+paths:
+  compound_annotations: ${bases.data}/processed/compounds_annotations_ccl.csv
+  dataset_path: ${bases.data}/ChChSe-Decagon_polypharmacy.csv
+  drug_embeddings_path: ${bases.data}/drug_embeddings.parquet
+  side_embeddings_path: ${bases.data}/side_embeddings.parquet
+  smiles_path: ${bases.data}/drug_smiles.csv
+dataset:
+  dataset_name: decagon
+  sides:
+    encoding:
+      do_encoding: true
+      encoder_type: sapbert
+      batch_size: 128
+      pooling: true
+      max_len: 20
+      embedding_layer: last
+  drug:
+    retrieve_smiles: false
+    encoding:
+      do_encoding: true
+      encoder_type: chemberta
+      batch_size: 128
+      pooling: true
+      max_len: 128
+      embedding_layer: last
+  seed: 42
+  interact_method: concat
+  train_batch_size: 16
+  val_batch_size: 16
+  test_batch_size: 16
+model:
+  lr: 0.001
+  weight_decay: 0.0001
+  iter_no: 1
+  epochs: 5
+  checkpoint_every: 5
+  split_strategy: random
+  log_shared: true

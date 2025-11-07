@@ -1,0 +1,8 @@
+.env
+checkpoints/
+tmp/
+data/*
+__pycache__/
+.vscode
+logs/
+*.csv

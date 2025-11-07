@@ -1,0 +1,53 @@
+experiment:
+  id: 20251103_154911_1612|experiment4
+bases:
+  base: ${oc.env:BASE_DIR}
+  data: ${oc.env:DATA_PATH}
+  logs: ${oc.env:LOGS_PATH}
+  ckpt: ${oc.env:CKPT_PATH}
+paths:
+  compound_annotations: ${bases.data}/processed/compounds_annotations_ccl.csv
+  dataset_path: ${bases.data}/ChChSe-Decagon_polypharmacy.csv
+  drug_embeddings_path: ${bases.data}/drug_embeddings.parquet
+  side_embeddings_path: ${bases.data}/side_embeddings.parquet
+  smiles_path: ${bases.data}/drug_smiles.csv
+  last_checkpoint: /home/hakim6/projects/polyhyper/checkpoints/20251103_154911_1612|experiment4/last_ckpt.pt
+  best_checkpoint: /home/hakim6/projects/polyhyper/checkpoints/20251103_154911_1612|experiment4/best_ckpt.pt
+  save_model_end: /home/hakim6/projects/polyhyper/checkpoints/20251103_154911_1612|experiment4/mlp_model.pt
+  metrics: /home/hakim6/projects/polyhyper/logs/20251103_154911_1612|experiment4/metrics.csv
+  shared_metrics: ${bases.base}/evaluation/results.csv
+dataset:
+  dataset_name: decagon
+  sides:
+    encoding:
+      do_encoding: false
+      encoder_type: sapbert
+      batch_size: 128
+      pooling: true
+      max_len: 20
+      embedding_layer: last
+  drug:
+    retrieve_smiles: false
+    encoding:
+      do_encoding: false
+      encoder_type: chemberta
+      batch_size: 128
+      pooling: true
+      max_len: 128
+      embedding_layer: last
+  seed: 42
+  interact_method: concat
+  train_batch_size: 8192
+  val_batch_size: 256
+  test_batch_size: 256
+model:
+  lr: 0.001
+  neg_per_pos: 5
+  weight_decay: 0.0001
+  iter_no: 1
+  epochs: 10
+  checkpoint_every: 1
+  split_strategy: random
+  task_type: binary
+  log_shared: true
+  gpu_no: 3

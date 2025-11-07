@@ -1,0 +1,16 @@
+- dataset.drug.encoding.do_encoding=false
+- dataset.sides.encoding.do_encoding=false
+- dataset.drug.retrieve_smiles=false
+- model.lr=1e-3
+- model.gpu_no=3
+- model.split_strategy=random
+- dataset.val_batch_size=256
+- dataset.test_batch_size=256
+- model.do_cross_attention=false
+- model.neg_per_pos=1
+- dataset.train_batch_size=8192
+- experiment.id=20251106_222022_27236|bt8192_bvt256_neg1_lr13_nocross_nohyper_classifier
+- paths.last_checkpoint=/home/hakim6/projects/polyhyper/logs/20251106_222022_27236|bt8192_bvt256_neg1_lr13_nocross_nohyper_classifier/last_ckpt.pt
+- paths.best_checkpoint=/home/hakim6/projects/polyhyper/logs/20251106_222022_27236|bt8192_bvt256_neg1_lr13_nocross_nohyper_classifier/best_ckpt.pt
+- paths.save_model_end=/home/hakim6/projects/polyhyper/logs/20251106_222022_27236|bt8192_bvt256_neg1_lr13_nocross_nohyper_classifier/mlp_model.pt
+- paths.metrics=/home/hakim6/projects/polyhyper/logs/20251106_222022_27236|bt8192_bvt256_neg1_lr13_nocross_nohyper_classifier/metrics.csv

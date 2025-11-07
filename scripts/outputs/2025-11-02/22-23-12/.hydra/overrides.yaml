@@ -1,0 +1,10 @@
+- dataset.drug.encoding.do_encoding=false
+- dataset.sides.encoding.do_encoding=false
+- dataset.drug.retrieve_smiles=false
+- model.lr=1e-2
+- dataset.train_batch_size=16384
+- experiment.id=20251102_222306_31183|experiment2
+- paths.last_checkpoint=/home/hakim6/projects/polyhyper/checkpoints/20251102_222306_31183|experiment2/last_ckpt.pt
+- paths.best_checkpoint=/home/hakim6/projects/polyhyper/checkpoints/20251102_222306_31183|experiment2/best_ckpt.pt
+- paths.save_model_end=/home/hakim6/projects/polyhyper/checkpoints/20251102_222306_31183|experiment2/mlp_model.pt
+- paths.metrics=/home/hakim6/projects/polyhyper/logs/20251102_222306_31183|experiment2/metrics.csv

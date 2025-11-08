@@ -31,7 +31,7 @@ def sample_negatives(
     n_side: int,
     side_offset: int,
     pos_set_all: List[tuple],
-    p_corrupt_side: float = 0.8,
+    p_corrupt_side: float = 0.5,
     max_tries: int = 20,
     neg_per_pos: int = 1,
 ) -> List[tuple]:
@@ -116,7 +116,7 @@ def evaluate(
         n_side=n_side,
         side_offset=side_offset,
         pos_set_all=pos_set_all,
-        p_corrupt_side=0.8,
+        p_corrupt_side=0.5,
         max_tries=20,
         neg_per_pos=1,
     )
@@ -275,7 +275,7 @@ def main(cfg: DictConfig):
         n_side=n_side,
         side_offset=side_offset,
         pos_set_all=pos_set_all,
-        p_corrupt_side=0.8,
+        p_corrupt_side=0.5,
         max_tries=20,
         neg_per_pos=cfg["model"]["neg_per_pos"],
     )

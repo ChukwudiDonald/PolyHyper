@@ -89,13 +89,14 @@ def df_to_triples_idx(df: pd.DataFrame, drug2gid: dict, side2gid: dict) -> List[
     out = list(zip(gi.astype(int), gj.astype(int), gs.astype(int)))
     return out
 
+
 @torch.no_grad()
 def evaluate(
     model: HGNN,
     chem_enc: DrugEncoder,
+    side_enc: SideEncoder,
     classifier: Predictor,
     eval_triples,
-    side_x,
     hyperedge_index,
     device,
     neg_per_pos,
@@ -103,8 +104,12 @@ def evaluate(
     n_side,
     pos_set_all,
 ) -> float:
-    chem_enc.eval(); model.eval(); classifier.eval()
+    chem_enc.eval()
+    model.eval()
+    classifier.eval()
+    side_enc.eval()
     drug_x = chem_enc()
+    side_x = side_enc()
     preds, ys = [], []
 
     z = model(drug_x=drug_x, side_x=side_x, hyperedge_index=hyperedge_index)
@@ -141,7 +146,17 @@ def evaluate(
 def smiles_from_drug_dataset(drug_ds, id_order):
     # drug_ds.items: {idx -> {"drug_id", "smiles", "embedding"}}
     by_id = {v["drug_id"]: v["smiles"] for v in drug_ds.items.values()}
-    return [by_id[d] for d in id_order]  # ensure alignment with drug2gid / unique_drugs_ids
+    return [
+        by_id[d] for d in id_order
+    ]  # ensure alignment with drug2gid / unique_drugs_ids
+
+
+def terms_from_side_dataset(side_ds, id_order):
+    by_id = {v["side_id"]: v["side_name"] for v in side_ds.items.values()}
+    return [
+        by_id[d] for d in id_order
+    ]  # ensure alignment with side2gid / unique_sideeffects
+
 
 @hydra.main(config_path=CONFIG_PATH, config_name="config", version_base=None)
 def main(cfg: DictConfig):
@@ -185,35 +200,10 @@ def main(cfg: DictConfig):
         device=device,
     )
 
-    # drug_x = torch.stack(
-    #     [torch.Tensor(drug_ds[i]["embedding"]) for i in range(len(drug_ds))]
-    # ).to(
-    #     device
-    # )  # [n_drug, d_drug]
-    side_x = torch.stack(
-        [torch.Tensor(side_ds[i]["embedding"]) for i in range(len(side_ds))]
-    ).to(
-        device
-    )  # [n_side, d_side]
-
-    triples = DDI_graph[["STITCH 1", "STITCH 2", "Polypharmacy Side Effect"]]
-
     if cfg["model"]["split_strategy"] == "random":
         train_df, val_df, test_df = random_pair_split(
             DDI_graph, val_size=0.1, test_size=0.2
         )
-    # elif cfg["model"]["split_strategy"] == "cold_both":
-    #     train_df, val_df, test_df = cold_start_split_both(
-    #         DDI_graph, val_size=0.1, test_size=0.2
-    #     )
-    # elif cfg["model"]["split_strategy"] == "cold_drug":
-    #     train_df, val_df, test_df = cold_start_split_by_entity(
-    #         DDI_graph, "Drug_GDSC", val_size=0.1, test_size=0.2
-    #     )
-    # elif cfg["model"]["split_strategy"] == "cold_circRNA":
-    #     train_df, val_df, test_df = cold_start_split_by_entity(
-    #         DDI_graph, "CircRNA", val_size=0.1, test_size=0.2
-    #     )
     else:
         raise NotImplementedError
 
@@ -250,7 +240,7 @@ def main(cfg: DictConfig):
 
     model = HGNN(
         d_drugs=384,
-        d_sides=side_x.shape[1],
+        d_sides=384,
         hidden_dim=cfg["model"]["encoder_hidden_dim"],
         out_dim=cfg["model"]["encoder_out_dim"],
         dropout_rate=cfg["model"]["dropout_rate"],
@@ -262,13 +252,12 @@ def main(cfg: DictConfig):
         smiles_list=smiles_list, device=device, cfg=cfg["dataset"]["drug"]["encoding"]
     ).to(device)
 
+    side_enc = SideEncoder(
+        unique_sideeffects=unique_sideeffects["Polypharmacy Side Effect"], device=device
+    ).to(device)
+
     pos_set_all = set(train_triples + val_triples + test_triples)
 
-    train_loader_pos = DataLoader(
-        TripleDataset(train_triples),
-        batch_size=cfg["dataset"]["train_batch_size"],
-        shuffle=True,
-    )
     print("Sampling negative triples...")
     neg_triples = sample_negatives(
         pos_batch=train_triples,
@@ -281,6 +270,12 @@ def main(cfg: DictConfig):
     )
     print("Number of positive samples:", len(train_triples))
     print("Number of negative samples:", len(neg_triples))
+
+    train_loader_pos = DataLoader(
+        TripleDataset(train_triples),
+        batch_size=cfg["dataset"]["train_batch_size"],
+        shuffle=True,
+    )
     train_loader_neg = DataLoader(
         TripleDataset(neg_triples),
         batch_size=cfg["dataset"]["train_batch_size"],
@@ -294,14 +289,21 @@ def main(cfg: DictConfig):
         shuffle=False,
     )
 
-    optim = torch.optim.AdamW([
-        {"params": chem_enc.parameters(), "lr": 1e-4},      # smaller LR for (LoRA) encoder
-        {"params": model.parameters(),    "lr": 3e-4},
-        {"params": classifier.parameters(),"lr": 3e-4},
-    ], weight_decay=1e-4)
+    optim = torch.optim.AdamW(
+        [
+            {
+                "params": chem_enc.parameters(),
+                "lr": 1e-4,
+            },  # smaller LR for (LoRA) encoder
+            {"params": side_enc.parameters(), "lr": 1e-4},
+            {"params": model.parameters(), "lr": 3e-4},
+            {"params": classifier.parameters(), "lr": 3e-4},
+        ],
+        weight_decay=1e-4,
+    )
+    criterion = nn.BCEWithLogitsLoss()
 
     num_batches = min(len(train_loader_pos), len(train_loader_neg))
-    criterion = nn.BCEWithLogitsLoss()
 
     scorer = Scorer(cfg["model"]["task_type"], print=True)
 
@@ -310,20 +312,32 @@ def main(cfg: DictConfig):
     best_val = float("inf")
     # TODO Fix this
     val_loss = 0
-    
 
-    trainable = [(n, p.numel()) for n,p in chem_enc.named_parameters() if p.requires_grad]
-    frozen    = [(n, p.numel()) for n,p in chem_enc.named_parameters() if not p.requires_grad]
-    print(f"Trainable in ChemEncoder: {len(trainable)} tensors,",
-        f"{sum(k for _,k in trainable):,} params")
-    print("First few trainable:", [n for n,_ in trainable[:8]])
+    trainable = [
+        (n, p.numel()) for n, p in chem_enc.named_parameters() if p.requires_grad
+    ]
+    frozen = [
+        (n, p.numel()) for n, p in chem_enc.named_parameters() if not p.requires_grad
+    ]
+    print(
+        f"Trainable in ChemEncoder: {len(trainable)} tensors,",
+        f"{sum(k for _,k in trainable):,} params",
+    )
+    print("First few trainable:", [n for n, _ in trainable[:8]])
 
     for iter in range(cfg["model"]["iter_no"]):
         for epoch in range(cfg["model"]["epochs"]):
             print(f"Starting epoch {epoch+1}/{cfg['model']['epochs']}...")
-            chem_enc.train(); model.train(); classifier.train()
+            chem_enc.train()
+            side_enc.train()
+            model.train()
+            classifier.train()
             with torch.no_grad():
-                pre = sum(p.float().norm().item() for p in chem_enc.parameters() if p.requires_grad)
+                pre = sum(
+                    p.float().norm().item()
+                    for p in chem_enc.parameters()
+                    if p.requires_grad
+                )
 
             step, total_loss = 0, 0
             bar = tqdm(
@@ -336,6 +350,7 @@ def main(cfg: DictConfig):
                 pos_idx = pos_idx.to(device)
                 neg_idx = neg_idx.to(device)
                 drug_x = chem_enc()
+                side_x = side_enc()
 
                 all_idx = torch.cat([pos_idx, neg_idx], dim=0)
                 labels = torch.cat(
@@ -354,7 +369,11 @@ def main(cfg: DictConfig):
                 optim.step()
 
                 with torch.no_grad():
-                    post = sum(p.float().norm().item() for p in chem_enc.parameters() if p.requires_grad)
+                    post = sum(
+                        p.float().norm().item()
+                        for p in chem_enc.parameters()
+                        if p.requires_grad
+                    )
                     print(f"ChemEncoder weight norm change: {post - pre:.6e}")
 
             total_loss = total_loss / len(train_triples)
@@ -362,13 +381,13 @@ def main(cfg: DictConfig):
 
             every = cfg["model"].get("checkpoint_every", 0)
             if every and (epoch + 1) % every == 0:
-                #TODO put chemencoder to val
+                # TODO put chemencoder to val
                 val_ys, val_preds = evaluate(
                     model=model,
                     chem_enc=chem_enc,
+                    side_enc=side_enc,
                     classifier=classifier,
                     eval_triples=val_triples,
-                    side_x=side_x,
                     hyperedge_index=H_train,
                     device=device,
                     neg_per_pos=cfg["model"]["neg_per_pos"],

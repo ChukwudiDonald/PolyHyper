@@ -120,11 +120,12 @@ declare -A EXPERIMENTS
   # model.neg_per_pos=1 \
   # dataset.train_batch_size=8192"
 
-EXPERIMENTS["temp"]="dataset.drug.encoding.do_encoding=false \
+EXPERIMENTS["bt8192_bvt256_neg1_lr13_nocross_hyper_50neg_valid_bothfinetuned"]="dataset.drug.encoding.do_encoding=false \
   dataset.sides.encoding.do_encoding=false \
   dataset.drug.retrieve_smiles=false \
   model.lr=1e-3 \
   model.gpu_no=3 \
+  model.epochs=100 \
   model.split_strategy=random \
   dataset.val_batch_size=256 \
   dataset.test_batch_size=256 \
@@ -149,7 +150,7 @@ for NAME in "${!EXPERIMENTS[@]}"; do
     paths.best_checkpoint=${LOGS_OUTDIR}/best_ckpt.pt \
     paths.save_model_end=${LOGS_OUTDIR}/mlp_model.pt \
     paths.metrics=${LOGS_OUTDIR}/metrics.csv \
-    # > "$LOGS_OUTDIR/train.log" 2>&1 &
+    > "$LOGS_OUTDIR/train.log" 2>&1 &
 done
 
 wait

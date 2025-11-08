@@ -77,20 +77,16 @@ class HGNN(nn.Module):
         hidden_dim: int,
         out_dim: int,
         dropout_rate: float,
-        no_layers: int = 3,
     ):
         super().__init__()
         self.proj_drug = nn.Linear(d_drugs, hidden_dim, bias=False)
         self.proj_side = nn.Linear(d_sides, hidden_dim, bias=False)
 
-        # self.conv1 = HypergraphConv(hidden_dim, hidden_dim)
-        # self.norm1 = nn.LayerNorm(hidden_dim)
+        self.conv1 = HypergraphConv(hidden_dim, hidden_dim)
+        self.norm1 = nn.LayerNorm(hidden_dim)
 
-        # self.conv2 = HypergraphConv(hidden_dim, out_dim)
-        # self.norm2 = nn.LayerNorm(hidden_dim)
-
-        # self.conv3 = HypergraphConv(hidden_dim, out_dim)
-        # self.norm3 = nn.LayerNorm(out_dim)
+        self.conv2 = HypergraphConv(hidden_dim, hidden_dim)
+        self.norm2 = nn.LayerNorm(hidden_dim)
 
         self.act = nn.ReLU()
         self.dropout = nn.Dropout(dropout_rate)
@@ -103,24 +99,19 @@ class HGNN(nn.Module):
 
         node_features = torch.cat([drug_h, side_h], dim=0)  # [n_node, hidden_dim]
 
-        # h = self.conv1(x=node_features, hyperedge_index=hyperedge_index)
-        # h = node_features + h
-        # h = self.norm1(h)
-        # h = self.act(h)
-        # h = self.dropout(h)
+        h = self.conv1(x=node_features, hyperedge_index=hyperedge_index)
+        h = node_features + h
+        h = self.norm1(h)
+        h = self.act(h)
+        h = self.dropout(h)
 
-        # h = self.conv2(x=h, hyperedge_index=hyperedge_index)
-        # h = node_features + h
-        # h = self.norm2(h)
-        # h = self.act(h)
-        # h = self.dropout(h)
+        h = self.conv2(x=h, hyperedge_index=hyperedge_index)
+        h = node_features + h
+        h = self.norm2(h)
+        h = self.act(h)
+        h = self.dropout(h)
 
-        # h = self.conv3(x=h, hyperedge_index=hyperedge_index)
-        # h = self.norm3(h)
-        # h = self.act(h)
-        # h = self.dropout(h)
-
-        return node_features
+        return h
 
 
 class DrugEncoder(nn.Module):
@@ -159,8 +150,10 @@ class DrugEncoder(nn.Module):
             return_tensors="pt",
         )
 
-        self.register_buffer("input_ids", tokens["input_ids"])
-        self.register_buffer("attention_mask", tokens["attention_mask"])
+        self.register_buffer("input_ids", tokens["input_ids"], persistent=False)
+        self.register_buffer(
+            "attention_mask", tokens["attention_mask"], persistent=False
+        )
 
     def forward(self):
         outputs = self.model(
@@ -170,6 +163,77 @@ class DrugEncoder(nn.Module):
         )
 
         if self.encoder_type in ["chemberta", "sapbert"]:
+            if self.embedding_layer == "first_last":
+                H = outputs.hidden_states[-1] + outputs.hidden_states[1]
+            elif self.embedding_layer == "last":
+                H = outputs.hidden_states[-1]  # [B, S, H]
+            elif self.embedding_layer == "last2":
+                H = outputs.hidden_states[-1] + outputs.hidden_states[-2]
+            elif self.embedding_layer == "cls":
+                raise NotImplementedError(self.embedding_layer)
+            else:
+                raise ValueError(f"Embedding Layer not found: {self.embedding_layer}")
+
+            if self.pooling == "mean":
+                # TODO check this
+                attention_mask = self.attention_mask  # [B, S]
+                sent_emb = (H * attention_mask.unsqueeze(-1)).sum(
+                    1
+                ) / attention_mask.sum(1).unsqueeze(
+                    -1
+                )  # [B, H]
+
+            return sent_emb  # [B, H]
+
+
+class SideEncoder(nn.Module):
+    def __init__(self, side_terms, device, cfg):
+        super().__init__()
+        self.encoder_type = cfg["encoder_type"]
+        self.embedding_layer = cfg["embedding_layer"]
+        self.pooling = cfg["pooling"]
+
+        if self.encoder_type == "sapbert":
+            model_name = "cambridgeltl/SapBERT-from-PubMedBERT-fulltext"
+            tokenizer = AutoTokenizer.from_pretrained(model_name)
+            base = AutoModel.from_pretrained(model_name)
+            base = base.train()
+        else:
+            raise ValueError(f"{self.encoder_type} is not supported!")
+
+        lora_cfg = LoraConfig(
+            r=16,
+            lora_alpha=32,
+            lora_dropout=0.05,
+            target_modules=["query", "key", "value", "dense"],
+            bias="none",
+            task_type="FEATURE_EXTRACTION",
+        )
+        self.model = get_peft_model(base, lora_cfg)
+
+        tokens = self.tokenizer(
+            side_terms,
+            add_special_tokens=True,
+            max_length=cfg["max_len"],
+            padding=cfg["padding"],
+            return_attention_mask=True,
+            truncation=cfg["truncation"],
+            return_tensors="pt",
+        )
+
+        self.register_buffer("input_ids", tokens["input_ids"], persistent=False)
+        self.register_buffer(
+            "attention_mask", tokens["attention_mask"], persistent=False
+        )
+
+    def forward(self):
+        outputs = self.model(
+            input_ids=self.input_ids,
+            attention_mask=self.attention_mask,
+            output_hidden_states=True,
+        )
+
+        if self.encoder_type in ["sapbert"]:
             if self.embedding_layer == "first_last":
                 H = outputs.hidden_states[-1] + outputs.hidden_states[1]
             elif self.embedding_layer == "last":

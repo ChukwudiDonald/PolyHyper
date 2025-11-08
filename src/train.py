@@ -34,7 +34,7 @@ def sample_negatives(
     p_corrupt_side: float = 0.8,
     max_tries: int = 20,
     neg_per_pos: int = 1,
-):
+) -> List[tuple]:
     neg = []
     for a, b, s in pos_batch:
         for _ in range(neg_per_pos):  # negatives per positive
@@ -111,16 +111,24 @@ def evaluate(
     eval_triples_tensor = torch.tensor(eval_triples, dtype=torch.long).to(device)
     link_embeddings = classifier(node_embeddings=z, triples_idx=eval_triples_tensor)
     pos_scores = torch.sigmoid(link_embeddings).cpu().numpy()
-
-    neg = []
-    for d1, d2, s in eval_triples:
-        for _ in range(neg_per_pos):
-            for _ in range(20):
-                ns = side_offset + random.randrange(n_side)
-                cand = (d1, d2, ns)
-                if cand not in pos_set_all:
-                    neg.append(cand)
-                    break
+    neg = sample_negatives(
+        pos_batch=eval_triples,
+        n_side=n_side,
+        side_offset=side_offset,
+        pos_set_all=pos_set_all,
+        p_corrupt_side=0.8,
+        max_tries=20,
+        neg_per_pos=1,
+    )
+    # neg = []
+    # for d1, d2, s in eval_triples:
+    #     for _ in range(neg_per_pos):
+    #         for _ in range(20):
+    #             ns = side_offset + random.randrange(n_side)
+    #             cand = (d1, d2, ns)
+    #             if cand not in pos_set_all:
+    #                 neg.append(cand)
+    #                 break
     neg_tensor = torch.tensor(neg, dtype=torch.long).to(device)
     neg_link_embeddings = classifier(node_embeddings=z, triples_idx=neg_tensor)
     neg_scores = torch.sigmoid(neg_link_embeddings).cpu().numpy()

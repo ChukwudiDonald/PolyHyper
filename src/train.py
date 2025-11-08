@@ -1,4 +1,5 @@
 import sys
+from typing import Literal
 import pandas as pd
 import torch
 import torch.nn as nn
@@ -88,45 +89,51 @@ def df_to_triples_idx(df: pd.DataFrame, drug2gid: dict, side2gid: dict) -> List[
     out = list(zip(gi.astype(int), gj.astype(int), gs.astype(int)))
     return out
 
-
+@torch.no_grad()
 def evaluate(
     model: HGNN,
+    chem_enc: DrugEncoder,
+    classifier: Predictor,
     eval_triples,
-    drug_x,
     side_x,
     hyperedge_index,
-    classifier: PredictorCrossAttention,
     device,
     neg_per_pos,
     side_offset,
     n_side,
     pos_set_all,
 ) -> float:
-    model.eval()
+    chem_enc.eval(); model.eval(); classifier.eval()
+    drug_x = chem_enc()
     preds, ys = [], []
-    with torch.no_grad():
-        z = model(drug_x=drug_x, side_x=side_x, hyperedge_index=hyperedge_index)
-        eval_triples_tensor = torch.tensor(eval_triples, dtype=torch.long).to(device)
-        link_embeddings = classifier(node_embeddings=z, triples_idx=eval_triples_tensor)
-        pos_scores = torch.sigmoid(link_embeddings).cpu().numpy()
 
-        neg = []
-        for d1, d2, s in eval_triples:
-            for _ in range(neg_per_pos):
-                for _ in range(20):
-                    ns = side_offset + random.randrange(n_side)
-                    cand = (d1, d2, ns)
-                    if cand not in pos_set_all:
-                        neg.append(cand)
-                        break
-        neg_tensor = torch.tensor(neg, dtype=torch.long).to(device)
-        neg_link_embeddings = classifier(node_embeddings=z, triples_idx=neg_tensor)
-        neg_scores = torch.sigmoid(neg_link_embeddings).cpu().numpy()
+    z = model(drug_x=drug_x, side_x=side_x, hyperedge_index=hyperedge_index)
+    eval_triples_tensor = torch.tensor(eval_triples, dtype=torch.long).to(device)
+    link_embeddings = classifier(node_embeddings=z, triples_idx=eval_triples_tensor)
+    pos_scores = torch.sigmoid(link_embeddings).cpu().numpy()
+
+    neg = []
+    for d1, d2, s in eval_triples:
+        for _ in range(neg_per_pos):
+            for _ in range(20):
+                ns = side_offset + random.randrange(n_side)
+                cand = (d1, d2, ns)
+                if cand not in pos_set_all:
+                    neg.append(cand)
+                    break
+    neg_tensor = torch.tensor(neg, dtype=torch.long).to(device)
+    neg_link_embeddings = classifier(node_embeddings=z, triples_idx=neg_tensor)
+    neg_scores = torch.sigmoid(neg_link_embeddings).cpu().numpy()
 
     preds = np.concatenate([pos_scores, neg_scores])
     ys = np.concatenate([np.ones(len(pos_scores)), np.zeros(len(neg_scores))])
     return ys, preds
 
+
+def smiles_from_drug_dataset(drug_ds, id_order):
+    # drug_ds.items: {idx -> {"drug_id", "smiles", "embedding"}}
+    by_id = {v["drug_id"]: v["smiles"] for v in drug_ds.items.values()}
+    return [by_id[d] for d in id_order]  # ensure alignment with drug2gid / unique_drugs_ids
 
 @hydra.main(config_path=CONFIG_PATH, config_name="config", version_base=None)
 def main(cfg: DictConfig):
@@ -170,11 +177,11 @@ def main(cfg: DictConfig):
         device=device,
     )
 
-    drug_x = torch.stack(
-        [torch.Tensor(drug_ds[i]["embedding"]) for i in range(len(drug_ds))]
-    ).to(
-        device
-    )  # [n_drug, d_drug]
+    # drug_x = torch.stack(
+    #     [torch.Tensor(drug_ds[i]["embedding"]) for i in range(len(drug_ds))]
+    # ).to(
+    #     device
+    # )  # [n_drug, d_drug]
     side_x = torch.stack(
         [torch.Tensor(side_ds[i]["embedding"]) for i in range(len(side_ds))]
     ).to(
@@ -234,11 +241,17 @@ def main(cfg: DictConfig):
         ).to(device)
 
     model = HGNN(
-        d_drugs=drug_x.shape[1],
+        d_drugs=384,
         d_sides=side_x.shape[1],
         hidden_dim=cfg["model"]["encoder_hidden_dim"],
         out_dim=cfg["model"]["encoder_out_dim"],
         dropout_rate=cfg["model"]["dropout_rate"],
+    ).to(device)
+
+    # TODO
+    smiles_list = smiles_from_drug_dataset(drug_ds, unique_drugs_ids)
+    chem_enc = DrugEncoder(
+        smiles_list=smiles_list, device=device, cfg=cfg["dataset"]["drug"]["encoding"]
     ).to(device)
 
     pos_set_all = set(train_triples + val_triples + test_triples)
@@ -273,11 +286,12 @@ def main(cfg: DictConfig):
         shuffle=False,
     )
 
-    optim = torch.optim.AdamW(
-        list(model.parameters()),
-        lr=cfg["model"]["lr"],
-        weight_decay=cfg["model"]["weight_decay"],
-    )
+    optim = torch.optim.AdamW([
+        {"params": chem_enc.parameters(), "lr": 1e-4},      # smaller LR for (LoRA) encoder
+        {"params": model.parameters(),    "lr": 3e-4},
+        {"params": classifier.parameters(),"lr": 3e-4},
+    ], weight_decay=1e-4)
+
     num_batches = min(len(train_loader_pos), len(train_loader_neg))
     criterion = nn.BCEWithLogitsLoss()
 
@@ -288,12 +302,21 @@ def main(cfg: DictConfig):
     best_val = float("inf")
     # TODO Fix this
     val_loss = 0
+    
+
+    trainable = [(n, p.numel()) for n,p in chem_enc.named_parameters() if p.requires_grad]
+    frozen    = [(n, p.numel()) for n,p in chem_enc.named_parameters() if not p.requires_grad]
+    print(f"Trainable in ChemEncoder: {len(trainable)} tensors,",
+        f"{sum(k for _,k in trainable):,} params")
+    print("First few trainable:", [n for n,_ in trainable[:8]])
 
     for iter in range(cfg["model"]["iter_no"]):
         for epoch in range(cfg["model"]["epochs"]):
             print(f"Starting epoch {epoch+1}/{cfg['model']['epochs']}...")
-            model.train()
-            classifier.train()
+            chem_enc.train(); model.train(); classifier.train()
+            with torch.no_grad():
+                pre = sum(p.float().norm().item() for p in chem_enc.parameters() if p.requires_grad)
+
             step, total_loss = 0, 0
             bar = tqdm(
                 zip(train_loader_pos, train_loader_neg),
@@ -304,6 +327,7 @@ def main(cfg: DictConfig):
             for pos_idx, neg_idx in bar:
                 pos_idx = pos_idx.to(device)
                 neg_idx = neg_idx.to(device)
+                drug_x = chem_enc()
 
                 all_idx = torch.cat([pos_idx, neg_idx], dim=0)
                 labels = torch.cat(
@@ -317,22 +341,27 @@ def main(cfg: DictConfig):
                 total_loss += loss.item() * len(pos_idx)
                 step += 1
                 bar.set_postfix(loss=loss.item())
-                # optim.zero_grad(set_to_none=True)
+                optim.zero_grad(set_to_none=True)
                 loss.backward()
-                # optim.step()
+                optim.step()
+
+                with torch.no_grad():
+                    post = sum(p.float().norm().item() for p in chem_enc.parameters() if p.requires_grad)
+                    print(f"ChemEncoder weight norm change: {post - pre:.6e}")
 
             total_loss = total_loss / len(train_triples)
             bar.set_postfix(loss=f"{loss:.4f}", avg=f"{total_loss:.4f}")
 
             every = cfg["model"].get("checkpoint_every", 0)
             if every and (epoch + 1) % every == 0:
+                #TODO put chemencoder to val
                 val_ys, val_preds = evaluate(
                     model=model,
+                    chem_enc=chem_enc,
+                    classifier=classifier,
                     eval_triples=val_triples,
-                    drug_x=drug_x,
                     side_x=side_x,
                     hyperedge_index=H_train,
-                    classifier=classifier,
                     device=device,
                     neg_per_pos=cfg["model"]["neg_per_pos"],
                     side_offset=side_offset,

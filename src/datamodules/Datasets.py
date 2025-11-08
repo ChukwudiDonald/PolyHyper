@@ -97,29 +97,29 @@ class DrugDataset(Dataset):
         else:
             drug_smiles = pd.read_csv(smiles_path)
 
-        cfg_drug_encoding = cfg_drug["encoding"]
-        if cfg_drug_encoding["do_encoding"]:
-            drugs = self._encode_smiles(
-                drug_smiles=drug_smiles,
-                out_path=embeddings_path,
-                max_len=cfg_drug_encoding["max_len"],
-                pooling=cfg_drug_encoding["pooling"],
-                encoder_type=cfg_drug_encoding["encoder_type"],
-                embedding_layer=cfg_drug_encoding["embedding_layer"],
-                batch_size=cfg_drug_encoding["batch_size"],
-            )
-            print("SMILES features saved successfully!")
-        else:
-            print("Started loading embeddings...")
-            drugs = pd.read_parquet(embeddings_path)
-            print("Loaded the SMILES features!")
+        # cfg_drug_encoding = cfg_drug["encoding"]
+        # if cfg_drug_encoding["do_encoding"]:
+        #     drugs = self._encode_smiles(
+        #         drug_smiles=drug_smiles,
+        #         out_path=embeddings_path,
+        #         max_len=cfg_drug_encoding["max_len"],
+        #         pooling=cfg_drug_encoding["pooling"],
+        #         encoder_type=cfg_drug_encoding["encoder_type"],
+        #         embedding_layer=cfg_drug_encoding["embedding_layer"],
+        #         batch_size=cfg_drug_encoding["batch_size"],
+        #     )
+        #     print("SMILES features saved successfully!")
+        # else:
+        #     print("Started loading embeddings...")
+        #     drugs = pd.read_parquet(embeddings_path)
+        #     print("Loaded the SMILES features!")
 
         items = {}
-        for id, row in drugs.iterrows():
+        for id, row in drug_smiles.iterrows():
             items[id] = {
                 "drug_id": row['drug_id'],
                 "smiles": row['smiles'],
-                "embedding": row['embedding'],
+                # "embedding": row['embedding'],
             }
 
         self.items = items

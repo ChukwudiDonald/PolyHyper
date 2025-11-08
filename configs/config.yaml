@@ -26,8 +26,10 @@ dataset:
       do_encoding: false
       encoder_type: sapbert # ['sapbert']
       batch_size: 128
-      pooling: true
+      pooling: mean
+      padding: max_length
       max_len: 20
+      truncation: true
       embedding_layer: last
 
   drug:
@@ -36,8 +38,10 @@ dataset:
       do_encoding: false
       encoder_type: chemberta # ['chemberta']
       batch_size: 128
-      pooling: true
+      pooling: mean
+      padding: max_length
       max_len: 128
+      truncation: true
       embedding_layer: last  
 
   seed: 42
@@ -54,7 +58,7 @@ model:
   epochs: 10
   checkpoint_every: 1
   split_strategy: 'random' # ['random', 'cold_both', 'cold_drug', 'cold_circRNA']
-  do_cross_attention: true
+  do_cross_attention: false
   task_type: 'binary'
   log_shared: true
   gpu_no: 0

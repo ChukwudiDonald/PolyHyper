@@ -7,3 +7,4 @@ __pycache__/
 logs/
 *.csv
 outputs/
+TODO.md

@@ -120,7 +120,7 @@ declare -A EXPERIMENTS
   # model.neg_per_pos=1 \
   # dataset.train_batch_size=8192"
 
-EXPERIMENTS["bt8192_bvt256_neg1_lr13_nocross_hyper_50neg_valid_bothfinetuned"]="dataset.drug.encoding.do_encoding=false \
+EXPERIMENTS["bt8192_bvt256_neg1_lr13_nocross_nohyper_50neg_valid_bothfinetuned"]="dataset.drug.encoding.do_encoding=false \
   dataset.sides.encoding.do_encoding=false \
   dataset.drug.retrieve_smiles=false \
   model.lr=1e-3 \

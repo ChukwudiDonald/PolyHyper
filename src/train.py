@@ -125,15 +125,6 @@ def evaluate(
         max_tries=20,
         neg_per_pos=1,
     )
-    # neg = []
-    # for d1, d2, s in eval_triples:
-    #     for _ in range(neg_per_pos):
-    #         for _ in range(20):
-    #             ns = side_offset + random.randrange(n_side)
-    #             cand = (d1, d2, ns)
-    #             if cand not in pos_set_all:
-    #                 neg.append(cand)
-    #                 break
     neg_tensor = torch.tensor(neg, dtype=torch.long).to(device)
     neg_link_embeddings = classifier(node_embeddings=z, triples_idx=neg_tensor)
     neg_scores = torch.sigmoid(neg_link_embeddings).cpu().numpy()
@@ -187,7 +178,6 @@ def main(cfg: DictConfig):
 
     drug_ds = DrugDataset(
         unique_drug_ids=unique_drug_ids_formatted,
-        embeddings_path=paths["drug_embeddings_path"],
         cfg_drug=cfg["dataset"]["drug"],
         smiles_path=paths.get("smiles_path", None),
         device=device,
@@ -195,8 +185,6 @@ def main(cfg: DictConfig):
 
     side_ds = SideDataset(
         unique_sideeffects=unique_sideeffects,
-        embeddings_path=paths["side_embeddings_path"],
-        cfg_side=cfg["dataset"]["sides"],
         device=device,
     )
 
@@ -240,7 +228,7 @@ def main(cfg: DictConfig):
 
     model = HGNN(
         d_drugs=384,
-        d_sides=384,
+        d_sides=768,
         hidden_dim=cfg["model"]["encoder_hidden_dim"],
         out_dim=cfg["model"]["encoder_out_dim"],
         dropout_rate=cfg["model"]["dropout_rate"],
@@ -252,8 +240,9 @@ def main(cfg: DictConfig):
         smiles_list=smiles_list, device=device, cfg=cfg["dataset"]["drug"]["encoding"]
     ).to(device)
 
+    sides_list = terms_from_side_dataset(side_ds, unique_sideeffects["Polypharmacy Side Effect"].values)
     side_enc = SideEncoder(
-        unique_sideeffects=unique_sideeffects["Polypharmacy Side Effect"], device=device
+        side_terms=sides_list, device=device, cfg=cfg["dataset"]["sides"]["encoding"]
     ).to(device)
 
     pos_set_all = set(train_triples + val_triples + test_triples)

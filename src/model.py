@@ -82,11 +82,11 @@ class HGNN(nn.Module):
         self.proj_drug = nn.Linear(d_drugs, hidden_dim, bias=False)
         self.proj_side = nn.Linear(d_sides, hidden_dim, bias=False)
 
-        self.conv1 = HypergraphConv(hidden_dim, hidden_dim)
-        self.norm1 = nn.LayerNorm(hidden_dim)
+        # self.conv1 = HypergraphConv(hidden_dim, hidden_dim)
+        # self.norm1 = nn.LayerNorm(hidden_dim)
 
-        self.conv2 = HypergraphConv(hidden_dim, hidden_dim)
-        self.norm2 = nn.LayerNorm(hidden_dim)
+        # self.conv2 = HypergraphConv(hidden_dim, hidden_dim)
+        # self.norm2 = nn.LayerNorm(hidden_dim)
 
         self.act = nn.ReLU()
         self.dropout = nn.Dropout(dropout_rate)
@@ -99,19 +99,19 @@ class HGNN(nn.Module):
 
         node_features = torch.cat([drug_h, side_h], dim=0)  # [n_node, hidden_dim]
 
-        h = self.conv1(x=node_features, hyperedge_index=hyperedge_index)
-        h = node_features + h
-        h = self.norm1(h)
-        h = self.act(h)
-        h = self.dropout(h)
+        # h = self.conv1(x=node_features, hyperedge_index=hyperedge_index)
+        # h = node_features + h
+        # h = self.norm1(h)
+        # h = self.act(h)
+        # h = self.dropout(h)
 
-        h = self.conv2(x=h, hyperedge_index=hyperedge_index)
-        h = node_features + h
-        h = self.norm2(h)
-        h = self.act(h)
-        h = self.dropout(h)
+        # h = self.conv2(x=h, hyperedge_index=hyperedge_index)
+        # h = node_features + h
+        # h = self.norm2(h)
+        # h = self.act(h)
+        # h = self.dropout(h)
 
-        return h
+        return node_features
 
 
 class DrugEncoder(nn.Module):
@@ -195,7 +195,7 @@ class SideEncoder(nn.Module):
 
         if self.encoder_type == "sapbert":
             model_name = "cambridgeltl/SapBERT-from-PubMedBERT-fulltext"
-            tokenizer = AutoTokenizer.from_pretrained(model_name)
+            self.tokenizer = AutoTokenizer.from_pretrained(model_name)
             base = AutoModel.from_pretrained(model_name)
             base = base.train()
         else:
